@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self' https://snow-tree.taila6a918.ts.net; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>딱 멈춰</title>
@@ -94,7 +94,7 @@ const store = (k, v) => {                                        // blocked stor
 };
 
 // Live ranking server address. Empty = no ranking, and nothing is sent anywhere.
-const API = '';
+const API = 'https://snow-tree.taila6a918.ts.net';
 
 // True when angle a lies inside the arc that starts at `start` and spans `size` (all in radians, wraps around).
 const inArc = (a, start, size) => (((a - start) % TAU) + TAU) % TAU <= size;
