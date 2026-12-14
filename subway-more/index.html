@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>어디가 더 붐빌까</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --text:#f3f4f6; --dim:#9aa1ad; --good:#2fbf71; --bad:#ef5350; --accent:#4c8dff; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+         display: flex; flex-direction: column; max-width: 520px; margin: 0 auto; padding: 16px; gap: 12px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { font-size: 18px; margin: 0; }
+  .score { color: var(--dim); font-size: 14px; }
+  .score b { color: var(--text); font-size: 18px; }
+  .q { color: var(--dim); font-size: 14px; margin: 0; }
+  .cards { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .card { flex: 1; border: 0; border-radius: 24px; background: var(--card); color: inherit; font: inherit; padding: 20px;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+          transition: transform .35s cubic-bezier(.3,1.4,.5,1), background .25s; }
+  .card:active { transform: scale(.97); }
+  .card:focus-visible { outline: 3px solid var(--accent); }
+  .card.in { animation: in .45s cubic-bezier(.3,1.4,.5,1); }
+  @keyframes in { from { transform: translateY(40px); opacity: 0; } }
+  .card.good { background: #173826; } .card.bad { background: #3d1c1c; }
+  .name { font-size: 32px; font-weight: 700; }
+  .lines { color: var(--dim); font-size: 13px; text-align: center; }
+  .num { font-size: 22px; font-variant-numeric: tabular-nums; min-height: 28px; }
+  .num small { color: var(--dim); font-size: 13px; }
+  #over { display: none; flex-direction: column; gap: 10px; align-items: center; background: var(--card); border-radius: 24px; padding: 20px; }
+  #over.on { display: flex; }
+  #over p { margin: 0; font-size: 18px; }
+  .btns { display: flex; gap: 8px; }
+  .btn { border: 0; border-radius: 14px; padding: 12px 20px; font: inherit; font-weight: 600; background: var(--accent); color: #fff; cursor: pointer; }
+  .btn.sub { background: #2a2e38; }
+  footer { color: var(--dim); font-size: 11px; text-align: center; }
+  @media (prefers-reduced-motion: reduce) { .card, .card.in { transition: none; animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>어디가 더 붐빌까</h1>
+  <div class="score">연속 <b id="streak">0</b> · 최고 <b id="best">0</b></div>
+</header>
+<p class="q">하루에 타고 내리는 사람이 더 많은 역을 누르세요.</p>
+<div class="cards">
+  <button class="card" id="c0"><span class="name"></span><span class="lines"></span><span class="num"></span></button>
+  <button class="card" id="c1"><span class="name"></span><span class="lines"></span><span class="num"></span></button>
+</div>
+<div id="over" role="status" aria-live="polite">
+  <p id="msg"></p>
+  <div class="btns"><button class="btn" id="again">다시 하기</button><button class="btn sub" id="share">결과 공유</button></div>
+</div>
+<footer id="src">불러오는 중…</footer>
+<script>
+const $ = id => document.getElementById(id);
+const cards = [$('c0'), $('c1')];
+let stations = [], pair = [], streak = 0, locked = true;
+let best = +localStorage.getItem('best') || 0;
+
+// The gap between the two stations shrinks as the streak grows, so it gets harder.
+const minRatio = s => Math.max(1.08, 1.6 - 0.05 * s);
+
+function challenger(against) {
+  for (let i = 0; i < 500; i++) {
+    const c = stations[Math.floor(Math.random() * stations.length)];
+    const r = Math.max(c.v, against.v) / Math.min(c.v, against.v);
+    if (c !== against && r >= minRatio(streak)) return c;
+  }
+  return stations.find(c => c !== against && c.v !== against.v);
+}
+
+function fill(i, showNum) {
+  const el = cards[i], s = pair[i];
+  el.className = 'card';
+  el.children[0].textContent = s.n;
+  el.children[1].textContent = s.l.join(' · ');
+  el.children[2].textContent = showNum ? s.v.toLocaleString('ko-KR') + '명' : '?';
+}
+
+function countUp(el, to) {
+  const t0 = performance.now();
+  (function tick(t) {
+    const p = Math.min(1, (t - t0) / 600);
+    el.textContent = Math.round(to * (1 - (1 - p) ** 3)).toLocaleString('ko-KR') + '명';
+    if (p < 1) requestAnimationFrame(tick);
+  })(t0);
+}
+
+function draw() {
+  $('streak').textContent = streak;
+  $('best').textContent = best;
+  fill(0, true); fill(1, false);
+  cards[1].classList.add('in');
+  locked = false;
+}
+
+function start() {
+  streak = 0;
+  $('over').classList.remove('on');
+  const first = stations[Math.floor(Math.random() * stations.length)];
+  pair = [first, challenger(first)];
+  draw();
+}
+
+function choose(i) {
+  if (locked) return;
+  locked = true;
+  const right = pair[i].v > pair[1 - i].v;
+  countUp(cards[1].children[2], pair[1].v);
+  cards[i].classList.add(right ? 'good' : 'bad');
+  if (right) {
+    streak++;
+    if (streak > best) { best = streak; localStorage.setItem('best', best); }
+    $('streak').textContent = streak; $('best').textContent = best;
+    setTimeout(() => { pair = [pair[1], challenger(pair[1])]; draw(); }, 1300);
+  } else {
+    $('msg').textContent = streak + '번 연속으로 맞혔어요';
+    setTimeout(() => $('over').classList.add('on'), 700);
+  }
+}
+
+cards.forEach((c, i) => c.addEventListener('click', () => choose(i)));
+$('again').addEventListener('click', start);
+$('share').addEventListener('click', async () => {
+  const text = `어디가 더 붐빌까: 지하철역 ${streak}번 연속 정답`;
+  try {
+    if (navigator.share) await navigator.share({ text, url: location.href });
+    else { await navigator.clipboard.writeText(text + ' ' + location.href); $('share').textContent = '복사됨'; }
+  } catch (e) { /* user closed the share sheet */ }
+});
+
+fetch('data/stations.json').then(r => r.json()).then(d => {
+  stations = d.stations;
+  const day = s => `${s.slice(0, 4)}.${s.slice(4, 6)}.${s.slice(6)}`;
+  $('src').textContent = `서울 열린데이터광장 「지하철 호선별 역별 승하차 인원」 ${day(d.from)}~${day(d.to)} 하루 평균 (승차+하차, 환승 제외)`;
+  start();
+}).catch(() => { $('src').textContent = '데이터를 불러오지 못했습니다.'; });
+</script>
+</body>
+</html>
