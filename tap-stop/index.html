@@ -31,6 +31,9 @@
   .skin[aria-pressed="true"] { border-color: #4c8dff; }
   .skin:disabled { opacity: .45; }
   #top { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 14px; display: flex; gap: 8px; }
+  #liveBox { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 14px; }
+  #liveBtn { border: 0; border-radius: 12px; height: 44px; padding: 0 12px; background: rgba(255,255,255,.14); color: #fff; font: inherit; font-size: 13px; font-weight: 600; }
+  #liveLast { font-size: 12px; color: #9aa1ad; margin-top: 4px; max-width: 46vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #top button { border: 0; border-radius: 12px; width: 44px; height: 44px; font-size: 20px; background: rgba(255,255,255,.14); color: #fff; }
   .pill { pointer-events: auto; border: 0; border-radius: 14px; padding: 12px 18px; font: inherit; font-weight: 600; background: rgba(255,255,255,.14); color: #fff; margin: 10px 3px 0; }
   #dailyBtn { background: #7cc7ff; color: #10202e; }
@@ -65,14 +68,12 @@
   <div class="row"><label for="stake">벌칙</label><input id="stake" maxlength="20" placeholder="예: 커피 쏘기"></div>
   <button class="wide" id="betStart">시작</button>
 </div>
+<div id="liveBox" hidden><button id="liveBtn" aria-label="실시간 순위 열기"></button><div id="liveLast" aria-live="off"></div></div>
 <div id="top"><button id="muteBtn" aria-label="소리 켜기/끄기">🔊</button></div>
+<div id="liveSheet" class="sheet" role="dialog" aria-label="실시간 순위"><h2 id="liveTitle">오늘의 실시간 순위</h2><p id="liveMe" style="margin:0 0 4px;color:#9aa1ad;font-size:14px"></p><ol id="board" aria-label="오늘의 순위"></ol><p id="liveFeed" style="margin:0;color:#9aa1ad;font-size:13px"></p></div>
 <div id="dailySheet" class="sheet" role="dialog" aria-label="오늘의 판 결과">
   <h2 id="dailyTitle"></h2>
   <p id="dailyText" style="margin:0 0 8px;font-size:17px"></p>
-  <div id="rankBox" hidden>
-    <div class="row" id="nameRow"><input id="nick" maxlength="10" placeholder="순위표에 쓸 이름" aria-label="순위표에 쓸 이름"><button id="postBtn">등록</button></div>
-    <ol id="board" aria-label="오늘의 순위"></ol>
-  </div>
   <button class="wide" id="dailyShare">결과 공유</button>
 </div>
 <div id="result" class="sheet" role="dialog" aria-label="내기 결과">
@@ -92,7 +93,7 @@ const store = (k, v) => {                                        // blocked stor
   catch (e) { return null; }
 };
 
-// Leaderboard server address. Empty = leaderboard hidden.
+// Live ranking server address. Empty = no ranking, and nothing is sent anywhere.
 const API = '';
 
 // True when angle a lies inside the arc that starts at `start` and spans `size` (all in radians, wraps around).
@@ -310,6 +311,7 @@ function end() {
   state = 'over'; overAt = performance.now(); shake = 1; bgm.pause();
   navigator.vibrate && navigator.vibrate([40, 40, 80]);
   tone(110, 0.35, 'sawtooth', 0.12);
+  postRun();
   const record = score > best;
   if (record) { best = score; store('best', best); }
   bestEl.textContent = '최고 ' + best;
@@ -345,8 +347,6 @@ function openDaily() {
   const d = store('daily');
   $('dailyTitle').textContent = `오늘의 판 ${today().slice(5).replace('-', '/')}`;
   $('dailyText').textContent = `${d.score}점 · 딱! ${d.centres}번. 내일 새 판이 열립니다.`;
-  $('rankBox').hidden = !API;
-  if (API) { $('nick').value = store('nick') || ''; $('nameRow').hidden = store('posted') === d.date; loadBoard(); }
   dailySheet.classList.add('on');
 }
 dailyBtn.addEventListener('click', () => {
@@ -356,33 +356,46 @@ dailyBtn.addEventListener('click', () => {
 });
 $('dailyShare').addEventListener('click', () => { const d = store('daily'); share(`딱 멈춰 오늘의 판 ${d.date.slice(5).replace('-', '/')} · ${d.score}점 · 딱! ${d.centres}번`, base()); });
 
-// ---------- leaderboard (only when API is set)
-async function loadBoard() {
-  const board = $('board');
-  try {
-    const rows = await (await fetch(`${API}/board?day=${today()}`)).json();
-    board.replaceChildren(...rows.map((r, i) => {
-      const li = document.createElement('li'), who = document.createElement('span'), pts = document.createElement('span');
-      who.textContent = `${i + 1}. ${r.name}`; pts.textContent = r.score + '점';
-      if (r.name === store('nick')) li.className = 'me';
-      li.append(who, pts); return li;
-    }));
-    if (!rows.length) board.textContent = '아직 등록된 기록이 없습니다.';
-  } catch (e) { board.textContent = '순위표를 불러오지 못했습니다.'; }
+// ---------- live ranking (only when API is set): who is here now, today's best scores, the latest runs
+// The server makes the names from a random id kept on this device, so there is nothing to type and nothing personal is sent.
+const liveBtn = $('liveBtn'), liveSheet = $('liveSheet');
+let liveData = null;
+function deviceId() {
+  let d = store('device');
+  if (!d) { d = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); store('device', d); }
+  return d;
 }
-$('postBtn').addEventListener('click', async () => {
-  const d = store('daily'), name = $('nick').value.trim();
-  if (!name) return $('nick').focus();
-  store('nick', name);
-  const device = store('device') || (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
-  store('device', device);
-  try {
-    const r = await fetch(`${API}/score`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ day: d.date, name, score: d.score, centres: d.centres, device }) });
-    if (r.ok) { store('posted', d.date); $('nameRow').hidden = true; }
-  } catch (e) { /* shown by loadBoard */ }
-  loadBoard();
-});
+function paintLive() {
+  const d = liveData; if (!d) return;
+  $('liveBox').hidden = false;
+  const last = d.recent[0];
+  liveBtn.textContent = `🟢 ${d.now}명 · 순위`;
+  $('liveLast').textContent = last ? `방금 ${last.name}: ${last.score}점` : '';
+  if (!liveSheet.classList.contains('on')) return;
+  $('liveTitle').textContent = `오늘의 실시간 순위 · 지금 ${d.now}명 · 오늘 ${d.players}명 ${d.plays}판`;
+  $('liveMe').textContent = `내 이름: ${d.me}` + (d.rank ? ` · ${d.rank}위 (${d.best}점)` : ' · 한 판 하면 순위에 올라갑니다');
+  $('board').replaceChildren(...d.top.map((r, i) => {
+    const li = document.createElement('li'), who = document.createElement('span'), pts = document.createElement('span');
+    who.textContent = `${i + 1}. ${r.name}`; pts.textContent = r.score + '점';
+    if (r.me) li.className = 'me';
+    li.append(who, pts); return li;
+  }));
+  if (!d.top.length) $('board').textContent = '아직 기록이 없습니다. 첫 번째가 되어 보세요.';
+  $('liveFeed').textContent = d.recent.length ? '방금: ' + d.recent.map(r => `${r.name}: ${r.score}점`).join(' · ') : '';
+}
+async function loadLive() {
+  if (!API || document.hidden) return;
+  try { const r = await fetch(`${API}/live?device=${deviceId()}`); if (r.ok) { liveData = await r.json(); paintLive(); } }
+  catch (e) { /* ranking is extra: the game goes on without it */ }
+}
+async function postRun() {
+  if (!API || mode.kind === 'bet') return;                 // bet runs use a harder rule, so they stay off the board
+  try { await fetch(`${API}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: deviceId(), score, centres: run.centres }) }); }
+  catch (e) { /* same */ }
+  loadLive();
+}
+liveBtn.addEventListener('click', () => { if (state === 'play') return; liveSheet.classList.toggle('on'); paintLive(); });
+if (API) { loadLive(); setInterval(loadLive, 15000); document.addEventListener('visibilitychange', loadLive); }
 
 // ---------- bet mode: one phone passed around, same targets for everyone, last place pays
 let betCount = 2;
